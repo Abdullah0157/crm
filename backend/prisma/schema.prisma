@@ -1,0 +1,749 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum BillingType {
+  HOURLY
+  FIXED
+}
+
+enum LeadPriority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum LeadStatus {
+  Contacted
+  Interested
+  FollowUp
+  ProposalSent
+}
+
+// ─── GROUP 1: Organization ────────────────────────────────────────────────────
+
+model CrmUser {
+  id           Int      @id @default(autoincrement())
+  fullName     String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(200)
+  passwordHash String   @db.Text
+  role         UserRole
+  workCode     String?  @db.VarChar(50)
+  phone        String?  @db.VarChar(50)
+  profileImage String?  @db.VarChar(200)
+  isActive     Boolean  @default(true)
+  createdOn    DateTime @default(now())
+
+  managedDepartments       CrmManagerDepartment[]
+  teamMemberships          CrmTeamMember[]
+  bidProfiles              CrmBidProfile[]
+  leadsAsAgent             CrmLead[]                  @relation("AgentLeads")
+  leadsAsAssister          CrmLead[]                  @relation("AssisterLeads")
+  leadsCreated             CrmLead[]                  @relation("LeadCreatedBy")
+  leadsUpdated             CrmLead[]                  @relation("LeadUpdatedBy")
+  stageHistoryChanged      CrmLeadStageHistory[]
+  assignmentHistoryTo      CrmLeadAssignmentHistory[] @relation("AssignedTo")
+  assignmentHistoryBy      CrmLeadAssignmentHistory[] @relation("AssignedBy")
+  followUps                CrmFollowUp[]
+  tasksAssigned            CrmLeadTask[]              @relation("TaskAssignedTo")
+  tasksCreated             CrmLeadTask[]              @relation("TaskAssignedBy")
+  meetingsBooked           CrmMeeting[]
+  paymentsCreated          CrmPayment[]
+  connectsBudgetsAsAgent   CrmConnectsBudget[]        @relation("BudgetAgent")
+  connectsBudgetsCreated   CrmConnectsBudget[]        @relation("BudgetCreatedBy")
+  notifications            CrmNotification[]
+  attachmentsUploaded      CrmLeadAttachment[]
+  quotationsCreated        CrmQuotation[]      @relation("QuotationCreatedBy")
+  auditLogs                CrmAuditLog[]
+  invoicesCreated          CrmInvoice[]        @relation("InvoiceCreatedBy")
+  salesTargets             CrmSalesTarget[]    @relation("TargetUser")
+  salesTargetsSet          CrmSalesTarget[]    @relation("TargetSetBy")
+  commissionsEarned        CrmCommission[]     @relation("CommissionUser")
+  commissionsSet           CrmCommission[]     @relation("CommissionSetBy")
+  contractsCreated         CrmContract[]       @relation("ContractCreatedBy")
+  reminders                CrmReminder[]
+
+  @@map("crm_users")
+}
+
+enum UserRole {
+  SuperAdmin
+  Manager
+  Agent
+}
+
+model CrmDepartment {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  description String?  @db.VarChar(500)
+  isActive    Boolean  @default(true)
+  createdOn   DateTime @default(now())
+
+  teams           CrmTeam[]
+  managers        CrmManagerDepartment[]
+  leads           CrmLead[]
+  connectsBudgets CrmConnectsBudget[]
+
+  @@map("crm_departments")
+}
+
+model CrmTeam {
+  id           Int      @id @default(autoincrement())
+  departmentId Int
+  name         String   @db.VarChar(100)
+  description  String?  @db.VarChar(500)
+  isActive     Boolean  @default(true)
+  createdOn    DateTime @default(now())
+
+  department      CrmDepartment     @relation(fields: [departmentId], references: [id])
+  members         CrmTeamMember[]
+  leads           CrmLead[]
+  connectsBudgets CrmConnectsBudget[]
+  salesTargets    CrmSalesTarget[]
+
+  @@map("crm_teams")
+}
+
+model CrmTeamMember {
+  id       Int      @id @default(autoincrement())
+  teamId   Int
+  userId   Int
+  crmRole  TeamRole
+  isActive Boolean  @default(true)
+  joinedOn DateTime @default(now())
+
+  team CrmTeam @relation(fields: [teamId], references: [id])
+  user CrmUser @relation(fields: [userId], references: [id])
+
+  @@map("crm_team_members")
+}
+
+enum TeamRole {
+  TeamLeader
+  Agent
+  Assister
+}
+
+model CrmManagerDepartment {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  departmentId Int
+  isActive     Boolean  @default(true)
+  assignedOn   DateTime @default(now())
+
+  user       CrmUser       @relation(fields: [userId], references: [id])
+  department CrmDepartment @relation(fields: [departmentId], references: [id])
+
+  @@map("crm_manager_departments")
+}
+
+// ─── GROUP 2: Configuration & Lookups ────────────────────────────────────────
+
+model CrmSource {
+  id          Int     @id @default(autoincrement())
+  name        String  @db.VarChar(100)
+  platform    String  @db.VarChar(50)
+  connectType String? @db.VarChar(20)
+  hasConnects Boolean @default(false)
+  isActive    Boolean @default(true)
+
+  leads           CrmLead[]
+  connectsBudgets CrmConnectsBudget[]
+
+  @@map("crm_sources")
+}
+
+model CrmService {
+  id       Int     @id @default(autoincrement())
+  name     String  @db.VarChar(100)
+  category String  @db.VarChar(50)
+  isActive Boolean @default(true)
+
+  leadServices    CrmLeadService[]
+  quotationItems  CrmQuotationItem[]
+  invoiceItems    CrmInvoiceItem[]
+
+  @@map("crm_services")
+}
+
+model CrmPipelineStage {
+  id           Int     @id @default(autoincrement())
+  name         String  @db.VarChar(100)
+  displayOrder Int
+  bgColor      String  @db.VarChar(50)
+  isActive     Boolean @default(true)
+
+  leads            CrmLead[]
+  stageHistoryFrom CrmLeadStageHistory[] @relation("FromStage")
+  stageHistoryTo   CrmLeadStageHistory[] @relation("ToStage")
+
+  @@map("crm_pipeline_stages")
+}
+
+model CrmBidProfile {
+  id            Int       @id @default(autoincrement())
+  userId        Int
+  platform      String    @db.VarChar(50)
+  profileName   String    @db.VarChar(100)
+  profileUrl    String?   @db.VarChar(500)
+  connectType   String?   @db.VarChar(20)
+  isPremium     Boolean   @default(false)
+  premiumAmount Decimal?  @db.Decimal(10, 2)
+  premiumDate   DateTime? @db.Date
+  isActive      Boolean   @default(true)
+  memo          String?   @db.VarChar(500)
+
+  user  CrmUser   @relation(fields: [userId], references: [id])
+  leads CrmLead[]
+
+  @@map("crm_bid_profiles")
+}
+
+model CrmPaymentStructure {
+  id       Int     @id @default(autoincrement())
+  name     String  @db.VarChar(100)
+  isActive Boolean @default(true)
+
+  payments CrmPayment[]
+
+  @@map("crm_payment_structures")
+}
+
+model CrmPaymentMethod {
+  id       Int     @id @default(autoincrement())
+  name     String  @db.VarChar(100)
+  isActive Boolean @default(true)
+
+  payments CrmPayment[]
+
+  @@map("crm_payment_methods")
+}
+
+// ─── GROUP 3: Core CRM ───────────────────────────────────────────────────────
+
+model CrmLead {
+  id              Int       @id @default(autoincrement())
+  title           String    @db.VarChar(256)
+  sourceId        Int
+  bidProfileId    Int?
+  connectsUsed    Int?
+  jobUrl          String?   @db.VarChar(500)
+  proposalUrl     String?   @db.VarChar(500)
+  linkedinUrl     String?   @db.VarChar(500)
+  profileName     String?   @db.VarChar(100)
+  companyName     String?   @db.VarChar(100)
+  clientName      String?   @db.VarChar(100)
+  clientEmail     String?   @db.VarChar(100)
+  clientPhone     String?   @db.VarChar(50)
+  clientLocation  String?   @db.VarChar(100)
+  chatLink        String?   @db.VarChar(500)
+  billingType     BillingType?
+  hourlyRate      Decimal?  @db.Decimal(18, 2)
+  fixedPrice      Decimal?  @db.Decimal(18, 2)
+  priority        LeadPriority?
+  status          LeadStatus?
+  description     String?   @db.Text
+  pipelineStageId Int
+  onboardedDate   DateTime? @db.Date
+  lostReason      String?   @db.VarChar(200)
+  agentId         Int
+  assisterId      Int?
+  teamId          Int?
+  departmentId    Int?
+  isBad           Boolean   @default(false)
+  badRemarks      String?   @db.VarChar(1000)
+  badRemarkImg    String?   @db.VarChar(100)
+  tags            String?   @db.VarChar(500)
+  memo            String?   @db.VarChar(1000)
+  isActive        Boolean   @default(true)
+  createdOn       DateTime  @default(now())
+  createdById     Int
+  updatedOn       DateTime? @updatedAt
+  updatedById     Int?
+
+  source        CrmSource        @relation(fields: [sourceId], references: [id])
+  bidProfile    CrmBidProfile?   @relation(fields: [bidProfileId], references: [id])
+  pipelineStage CrmPipelineStage @relation(fields: [pipelineStageId], references: [id])
+  agent         CrmUser          @relation("AgentLeads", fields: [agentId], references: [id])
+  assister      CrmUser?         @relation("AssisterLeads", fields: [assisterId], references: [id])
+  team          CrmTeam?         @relation(fields: [teamId], references: [id])
+  department    CrmDepartment?   @relation(fields: [departmentId], references: [id])
+  createdBy     CrmUser          @relation("LeadCreatedBy", fields: [createdById], references: [id])
+  updatedBy     CrmUser?         @relation("LeadUpdatedBy", fields: [updatedById], references: [id])
+
+  services          CrmLeadService[]
+  stageHistory      CrmLeadStageHistory[]
+  assignmentHistory CrmLeadAssignmentHistory[]
+  followUps         CrmFollowUp[]
+  tasks             CrmLeadTask[]
+  meetings          CrmMeeting[]
+  payments          CrmPayment[]
+  attachments       CrmLeadAttachment[]
+  quotations        CrmQuotation[]
+  invoices          CrmInvoice[]
+  contracts         CrmContract[]
+
+  @@map("crm_leads")
+}
+
+model CrmLeadService {
+  id        Int @id @default(autoincrement())
+  leadId    Int
+  serviceId Int
+
+  lead    CrmLead    @relation(fields: [leadId], references: [id])
+  service CrmService @relation(fields: [serviceId], references: [id])
+
+  @@unique([leadId, serviceId])
+  @@map("crm_lead_services")
+}
+
+// ─── GROUP 4: Lead Activity ───────────────────────────────────────────────────
+
+model CrmLeadStageHistory {
+  id          Int      @id @default(autoincrement())
+  leadId      Int
+  fromStageId Int?
+  toStageId   Int
+  changedOn   DateTime @default(now())
+  changedById Int
+  notes       String?  @db.VarChar(500)
+
+  lead      CrmLead           @relation(fields: [leadId], references: [id])
+  fromStage CrmPipelineStage? @relation("FromStage", fields: [fromStageId], references: [id])
+  toStage   CrmPipelineStage  @relation("ToStage", fields: [toStageId], references: [id])
+  changedBy CrmUser           @relation(fields: [changedById], references: [id])
+
+  @@map("crm_lead_stage_history")
+}
+
+model CrmLeadAssignmentHistory {
+  id           Int      @id @default(autoincrement())
+  leadId       Int
+  assignedToId Int
+  assignedRole TeamRole
+  assignedById Int
+  assignedOn   DateTime @default(now())
+  removedOn    DateTime?
+
+  lead       CrmLead  @relation(fields: [leadId], references: [id])
+  assignedTo CrmUser  @relation("AssignedTo", fields: [assignedToId], references: [id])
+  assignedBy CrmUser  @relation("AssignedBy", fields: [assignedById], references: [id])
+
+  @@map("crm_lead_assignment_history")
+}
+
+model CrmFollowUp {
+  id               Int       @id @default(autoincrement())
+  leadId           Int
+  followUpDateTime DateTime
+  feedback         String    @db.VarChar(1000)
+  nextFollowUpDate DateTime?
+  userId           Int
+  createdOn        DateTime  @default(now())
+
+  lead CrmLead @relation(fields: [leadId], references: [id])
+  user CrmUser @relation(fields: [userId], references: [id])
+
+  @@map("crm_follow_ups")
+}
+
+model CrmLeadTask {
+  id           Int        @id @default(autoincrement())
+  leadId       Int
+  taskDetail   String     @db.VarChar(500)
+  assignedToId Int
+  assignedById Int
+  dueDate      DateTime?
+  status       TaskStatus @default(Pending)
+  completedOn  DateTime?
+  createdOn    DateTime   @default(now())
+
+  lead       CrmLead @relation(fields: [leadId], references: [id])
+  assignedTo CrmUser @relation("TaskAssignedTo", fields: [assignedToId], references: [id])
+  assignedBy CrmUser @relation("TaskAssignedBy", fields: [assignedById], references: [id])
+
+  @@map("crm_lead_tasks")
+}
+
+enum TaskStatus {
+  Pending
+  InProgress
+  Done
+}
+
+model CrmMeeting {
+  id              Int         @id @default(autoincrement())
+  leadId          Int
+  title           String      @db.VarChar(200)
+  meetingDateTime DateTime
+  durationMinutes Int?
+  meetingType     MeetingType
+  meetingLink     String?     @db.VarChar(500)
+  notes           String?     @db.VarChar(1000)
+  assistorNotes   String?     @db.VarChar(1000)
+  outcome         String?     @db.VarChar(500)
+  bookedById      Int
+  createdOn       DateTime    @default(now())
+  isActive        Boolean     @default(true)
+
+  lead      CrmLead              @relation(fields: [leadId], references: [id])
+  bookedBy  CrmUser              @relation(fields: [bookedById], references: [id])
+  attendees CrmMeetingAttendee[]
+  emailLogs CrmEmailLog[]
+
+  @@map("crm_meetings")
+}
+
+enum MeetingType {
+  Call
+  Video
+  InPerson
+}
+
+model CrmMeetingAttendee {
+  id               Int       @id @default(autoincrement())
+  meetingId        Int
+  name             String?   @db.VarChar(100)
+  email            String    @db.VarChar(200)
+  notificationSent Boolean   @default(false)
+  sentOn           DateTime?
+
+  meeting CrmMeeting @relation(fields: [meetingId], references: [id])
+
+  @@map("crm_meeting_attendees")
+}
+
+// ─── GROUP 5: Financial ───────────────────────────────────────────────────────
+
+model CrmPayment {
+  id                 Int       @id @default(autoincrement())
+  leadId             Int
+  paymentStructureId Int
+  paymentMethodId    Int
+  amount             Decimal   @db.Decimal(18, 2)
+  currency           String    @db.VarChar(10)
+  paymentDate        DateTime? @db.Date
+  paymentMonth       DateTime? @db.Date
+  dueDate            DateTime? @db.Date
+  isPaid             Boolean   @default(false)
+  paidOn             DateTime?
+  memo               String?   @db.VarChar(500)
+  createdOn          DateTime  @default(now())
+  createdById        Int
+
+  lead             CrmLead             @relation(fields: [leadId], references: [id])
+  paymentStructure CrmPaymentStructure @relation(fields: [paymentStructureId], references: [id])
+  paymentMethod    CrmPaymentMethod    @relation(fields: [paymentMethodId], references: [id])
+  createdBy        CrmUser             @relation(fields: [createdById], references: [id])
+  commission       CrmCommission?
+
+  @@map("crm_payments")
+}
+
+model CrmConnectsBudget {
+  id           Int      @id @default(autoincrement())
+  teamId       Int?
+  agentId      Int?
+  sourceId     Int
+  departmentId Int?
+  month        DateTime @db.Date
+  totalBudget  Int
+  createdOn    DateTime @default(now())
+  createdById  Int
+
+  team       CrmTeam?       @relation(fields: [teamId], references: [id])
+  agent      CrmUser?       @relation("BudgetAgent", fields: [agentId], references: [id])
+  source     CrmSource      @relation(fields: [sourceId], references: [id])
+  department CrmDepartment? @relation(fields: [departmentId], references: [id])
+  createdBy  CrmUser        @relation("BudgetCreatedBy", fields: [createdById], references: [id])
+
+  @@map("crm_connects_budgets")
+}
+
+// ─── GROUP 6: System ──────────────────────────────────────────────────────────
+
+model CrmNotification {
+  id            Int              @id @default(autoincrement())
+  recipientId   Int
+  title         String           @db.VarChar(200)
+  message       String           @db.VarChar(1000)
+  type          NotificationType
+  referenceId   Int?
+  referenceType String?          @db.VarChar(20)
+  isRead        Boolean          @default(false)
+  createdOn     DateTime         @default(now())
+
+  recipient CrmUser @relation(fields: [recipientId], references: [id])
+
+  @@map("crm_notifications")
+}
+
+enum NotificationType {
+  MeetingBooked
+  LeadStageChanged
+  LeadAssigned
+  PaymentAdded
+}
+
+model CrmEmailLog {
+  id           Int       @id @default(autoincrement())
+  meetingId    Int?
+  toEmail      String    @db.VarChar(200)
+  toName       String?   @db.VarChar(100)
+  subject      String    @db.VarChar(500)
+  isSent       Boolean   @default(false)
+  sentOn       DateTime?
+  errorMessage String?   @db.VarChar(1000)
+
+  meeting CrmMeeting? @relation(fields: [meetingId], references: [id])
+
+  @@map("crm_email_logs")
+}
+
+model CrmLeadAttachment {
+  id           Int      @id @default(autoincrement())
+  leadId       Int
+  fileName     String   @db.VarChar(200)
+  originalName String   @db.VarChar(200)
+  fileType     String   @db.VarChar(50)
+  fileSizeKb   Int
+  uploadedById Int
+  uploadedOn   DateTime @default(now())
+
+  lead       CrmLead @relation(fields: [leadId], references: [id])
+  uploadedBy CrmUser @relation(fields: [uploadedById], references: [id])
+
+  @@map("crm_lead_attachments")
+}
+
+// ─── GROUP 7: Quotations ──────────────────────────────────────────────────────
+
+model CrmQuotation {
+  id              Int       @id @default(autoincrement())
+  quotationNumber String    @db.VarChar(50)
+  leadId          Int
+  status          String    @db.VarChar(20)  // Draft / Sent / Accepted / Rejected / Expired
+  validUntil      DateTime? @db.Date
+  subTotal        Decimal   @db.Decimal(18, 2)
+  taxPercent      Decimal?  @db.Decimal(5, 2)
+  taxAmount       Decimal   @db.Decimal(18, 2)
+  discount        Decimal   @db.Decimal(18, 2) @default(0)
+  totalAmount     Decimal   @db.Decimal(18, 2)
+  currency        String    @db.VarChar(10)
+  notes           String?   @db.VarChar(1000)
+  termsConditions String?   @db.VarChar(2000)
+  createdById     Int
+  createdOn       DateTime  @default(now())
+  sentOn          DateTime?
+  isActive        Boolean   @default(true)
+
+  lead      CrmLead @relation(fields: [leadId], references: [id])
+  createdBy CrmUser @relation("QuotationCreatedBy", fields: [createdById], references: [id])
+  items     CrmQuotationItem[]
+  contracts CrmContract[]
+
+  @@map("crm_quotations")
+}
+
+model CrmQuotationItem {
+  id           Int     @id @default(autoincrement())
+  quotationId  Int
+  description  String  @db.VarChar(500)
+  serviceId    Int?
+  quantity     Decimal @db.Decimal(10, 2)
+  unitPrice    Decimal @db.Decimal(18, 2)
+  amount       Decimal @db.Decimal(18, 2)
+  displayOrder Int     @default(0)
+
+  quotation CrmQuotation @relation(fields: [quotationId], references: [id])
+  service   CrmService?  @relation(fields: [serviceId], references: [id])
+
+  @@map("crm_quotation_items")
+}
+
+// ─── Audit Logs ───────────────────────────────────────────────────────────────
+
+model CrmAuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  action      String   @db.VarChar(50)   // CREATE UPDATE DELETE SEND STATUS_CHANGE LOGIN
+  module      String   @db.VarChar(50)   // Lead Payment Quotation FollowUp Meeting Task User
+  entityId    Int?
+  entityLabel String?  @db.VarChar(300)
+  meta        Json?
+  createdOn   DateTime @default(now())
+
+  user CrmUser @relation(fields: [userId], references: [id])
+
+  @@map("crm_audit_logs")
+}
+
+// ─── Invoices ─────────────────────────────────────────────────────────────────
+
+model CrmInvoice {
+  id              Int       @id @default(autoincrement())
+  invoiceNumber   String    @db.VarChar(50)
+  leadId          Int
+  quotationId     Int?
+  status          String    @db.VarChar(20)  // Draft/Sent/Paid/Overdue/Cancelled
+  dueDate         DateTime? @db.Date
+  subTotal        Decimal   @db.Decimal(18, 2)
+  taxPercent      Decimal?  @db.Decimal(5, 2)
+  taxAmount       Decimal   @db.Decimal(18, 2)
+  discount        Decimal   @db.Decimal(18, 2) @default(0)
+  totalAmount     Decimal   @db.Decimal(18, 2)
+  currency        String    @db.VarChar(10)
+  notes           String?   @db.VarChar(1000)
+  termsConditions String?   @db.VarChar(2000)
+  createdById     Int
+  createdOn       DateTime  @default(now())
+  sentOn          DateTime?
+  paidOn          DateTime?
+  isActive        Boolean   @default(true)
+
+  lead      CrmLead   @relation(fields: [leadId], references: [id])
+  createdBy CrmUser   @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
+  items     CrmInvoiceItem[]
+
+  @@map("crm_invoices")
+}
+
+model CrmInvoiceItem {
+  id           Int     @id @default(autoincrement())
+  invoiceId    Int
+  description  String  @db.VarChar(500)
+  serviceId    Int?
+  quantity     Decimal @db.Decimal(10, 2)
+  unitPrice    Decimal @db.Decimal(18, 2)
+  amount       Decimal @db.Decimal(18, 2)
+  displayOrder Int     @default(0)
+
+  invoice CrmInvoice @relation(fields: [invoiceId], references: [id])
+  service CrmService? @relation(fields: [serviceId], references: [id])
+
+  @@map("crm_invoice_items")
+}
+
+// ─── Sales Targets ────────────────────────────────────────────────────────────
+
+model CrmSalesTarget {
+  id           Int      @id @default(autoincrement())
+  userId       Int?
+  teamId       Int?
+  targetMonth  DateTime @db.Date
+  targetAmount Decimal  @db.Decimal(18, 2)
+  currency     String   @db.VarChar(10) @default("USD")
+  notes        String?  @db.VarChar(500)
+  setById      Int
+  createdOn    DateTime @default(now())
+
+  user  CrmUser? @relation("TargetUser",  fields: [userId],  references: [id])
+  team  CrmTeam? @relation(fields: [teamId], references: [id])
+  setBy CrmUser  @relation("TargetSetBy", fields: [setById], references: [id])
+
+  @@map("crm_sales_targets")
+}
+
+// ─── Commissions ─────────────────────────────────────────────────────────────
+
+model CrmCommission {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  paymentId  Int      @unique
+  rate       Decimal  @db.Decimal(5, 2)
+  amount     Decimal  @db.Decimal(18, 2)
+  currency   String   @db.VarChar(10)
+  notes      String?  @db.VarChar(500)
+  setById    Int
+  createdOn  DateTime @default(now())
+
+  user    CrmUser    @relation("CommissionUser",  fields: [userId],    references: [id])
+  setBy   CrmUser    @relation("CommissionSetBy", fields: [setById],   references: [id])
+  payment CrmPayment @relation(fields: [paymentId], references: [id])
+
+  @@map("crm_commissions")
+}
+
+// ─── Contracts ────────────────────────────────────────────────────────────────
+
+model CrmContract {
+  id             Int       @id @default(autoincrement())
+  contractNumber String    @db.VarChar(50)
+  leadId         Int
+  quotationId    Int?
+  title          String    @db.VarChar(200)
+  status         String    @db.VarChar(20) @default("Draft")  // Draft/Sent/Signed/Cancelled
+  value          Decimal?  @db.Decimal(18, 2)
+  currency       String    @db.VarChar(10) @default("USD")
+  startDate      DateTime? @db.Date
+  endDate        DateTime? @db.Date
+  content        String?   @db.Text
+  notes          String?   @db.VarChar(1000)
+  createdById    Int
+  createdOn      DateTime  @default(now())
+  sentOn         DateTime?
+  signedOn       DateTime?
+  isActive       Boolean   @default(true)
+
+  lead      CrmLead       @relation(fields: [leadId],      references: [id])
+  quotation CrmQuotation? @relation(fields: [quotationId], references: [id])
+  createdBy CrmUser       @relation("ContractCreatedBy", fields: [createdById], references: [id])
+
+  @@map("crm_contracts")
+}
+
+// ─── Reminders ────────────────────────────────────────────────────────────────
+
+model CrmReminder {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  title      String   @db.VarChar(200)
+  remindAt   DateTime
+  entityType String?  @db.VarChar(50)  // Lead/Task/Meeting/FollowUp
+  entityId   Int?
+  isRead     Boolean  @default(false)
+  createdOn  DateTime @default(now())
+
+  user CrmUser @relation(fields: [userId], references: [id])
+
+  @@map("crm_reminders")
+}
+
+// ─── Custom Fields ────────────────────────────────────────────────────────────
+
+model CrmCustomField {
+  id         Int      @id @default(autoincrement())
+  entity     String   @db.VarChar(20)
+  name       String   @db.VarChar(100)
+  label      String   @db.VarChar(100)
+  fieldType  String   @db.VarChar(20)
+  options    String?  @db.VarChar(2000)
+  isRequired Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdOn  DateTime @default(now())
+
+  values CrmCustomFieldValue[]
+
+  @@unique([entity, name])
+  @@map("crm_custom_fields")
+}
+
+model CrmCustomFieldValue {
+  id            Int      @id @default(autoincrement())
+  customFieldId Int
+  entityId      Int
+  value         String?  @db.VarChar(2000)
+  updatedOn     DateTime @updatedAt
+
+  customField CrmCustomField @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
+
+  @@unique([customFieldId, entityId])
+  @@map("crm_custom_field_values")
+}
